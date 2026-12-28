@@ -68,8 +68,45 @@ function questions(c=subject,st=stage){return(st===4?long:full).filter(q=>q.subj
 function progress(c,st){let qs=questions(c,st),master=qs.filter(q=>records[qid(q,st)]?.ok).length,tried=qs.filter(q=>records[qid(q,st)]).length;return{master,tried,total:qs.length,percent:qs.length?Math.round(master/qs.length*100):0}}
 function mistakes(){return Object.entries(records).filter(([k,r])=>!r.ok&&IDs.has(k.split(':')[0])).map(([k,r])=>({q:all.find(x=>x.id===k.split(':')[0]),stage:Number(k.split(':')[1]),r,key:k})).sort((a,b)=>b.r.at-a.r.at)}
 function pastToday(){let start=new Date();start.setHours(0,0,0,0);return Object.values(records).filter(r=>r.at>=start.getTime()).length}
-function renderNav(){const wrong=mistakes().length;$('#nav').innerHTML='<button data-view="home" class="'+(view==='home'?'active':'')+'"><span class="nav-icon">⌂</span> 学习首页</button><button data-view="wrong" class="'+(view==='wrong'?'active':'')+'"><span class="nav-icon">◎</span> 错题本 <span class="nav-count">'+wrong+'</span></button><div class="nav-title">我的课程</div>'+B.courses.map(c=>'<button class="'+(view==='practice'&&subject===c.id?'active':'')+'" data-course="'+c.id+'"><span class="nav-icon">'+courseGlyphs[c.id]+'</span>'+E(c.name)+'</button>').join('');document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
-function renderHome(){let total=full.length, tried=Object.entries(records).filter(([k,v])=>IDs.has(k.split(':')[0])).length, mastered=Object.values(records).filter(r=>r.ok).length;let c=getCourse(subject);$('#main').innerHTML='<div class="topline"><span>期末复习 · 七门课程</span><span>'+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'})+'</span></div><h1>七科练习室</h1><p class="intro" data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><div class="hero"><div><div class="eyebrow">继续学习</div><h2>'+E(c.name)+' · L'+stage+'</h2><p>'+E(desc[stage])+'　'+progress(subject,stage).master+' / '+progress(subject,stage).total+' 已通过</p></div><button class="primary" data-action="continue">开始练习</button></div><div class="stats"><div class="stat"><span>今日练过</span><strong>'+pastToday()+'</strong></div><div class="stat"><span>已通过题次</span><strong>'+mastered+'</strong></div><div class="stat"><span>待复习错题</span><strong>'+mistakes().length+'</strong></div></div><div class="section-head"><h2>全部课程</h2><span class="muted">'+total+' 个小考点 · '+long.length+' 道大题</span></div><div class="courses">'+B.courses.map(c=>{let p=progress(c.id,1), l=progress(c.id,4);return '<button class="course-card" data-course="'+c.id+'"><div class="course-row"><span class="course-glyph">'+courseGlyphs[c.id]+'</span><div><div class="course-title">'+E(c.name)+'</div><div class="muted">'+p.total+' 小考点 · '+l.total+' 大题</div></div></div><div class="progress"><i style="width:'+p.percent+'%"></i></div><div class="course-foot"><span>首轮掌握 '+p.master+'/'+p.total+'</span><span>'+p.percent+'%</span></div><div class="mini-grid">'+[1,2,3,4].map(st=>'<span>L'+st+'<b>'+progress(c.id,st).percent+'%</b></span>').join('')+'</div></button>'}).join('')+'</div><p class="muted" style="margin-top:24px">按已获取资料整理与补充，非完整官方题库。每题标注来源类型。</p>'}
+function renderNav(){const wrong=mistakes().length;$('#nav').innerHTML='<button data-view="home" class="'+(view==='home'?'active':'')+'"><span class="nav-icon">⌂</span> 学习首页</button><button data-view="wrong" class="'+(view==='wrong'?'active':'')+'"><span class="nav-icon">◎</span> 错题本 <span class="nav-count numbers">'+wrong+'</span></button><div class="nav-title">我的课程</div>'+B.courses.map(c=>'<button class="'+(view==='practice'&&subject===c.id?'active':'')+'" data-course="'+c.id+'"><span class="nav-icon">'+courseGlyphs[c.id]+'</span>'+E(c.name)+'</button>').join('');document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
+const numberSpan = value => '<span class="numbers">' + E(value) + '</span>';
+
+function renderHome() {
+  const course = getCourse(subject);
+  const current = progress(subject, stage);
+  const mastered = Object.values(records).filter(record => record.ok).length;
+  const stats = [['今日练过', pastToday()], ['已通过题次', mastered], ['待复习错题', mistakes().length]];
+
+  $('#main').innerHTML = `
+    <h1>七科练习室</h1>
+    <p class="intro" data-offline-status role="status">${offlineMessages[offlineStatus]}</p>
+    <section class="hero" aria-label="继续学习">
+      <div>
+        <h2>${E(course.name)} · ${numberSpan('L' + stage)}</h2>
+        <p>${E(desc[stage])} · 已通过 ${numberSpan(current.master)} / ${numberSpan(current.total)}</p>
+      </div>
+      <button class="primary" data-action="continue">开始练习</button>
+    </section>
+    <div class="stats">${stats.map(([label, value]) => `<div class="stat">
+      <span>${label}</span><strong class="numbers">${value}</strong>
+    </div>`).join('')}</div>
+    <div class="section-head">
+      <h2>全部课程</h2>
+      <p class="muted">${numberSpan(full.length)} 个小考点 · ${numberSpan(long.length)} 道大题</p>
+    </div>
+    <div class="courses">${B.courses.map(course => {
+      const first = progress(course.id, 1);
+      const lastStage = progress(course.id, 4);
+      return `<button class="course-card" data-course="${course.id}">
+        <span class="course-title">${E(course.name)}</span>
+        <span class="muted">${numberSpan(first.total)} 小考点 · ${numberSpan(lastStage.total)} 大题</span>
+        <span class="progress" aria-hidden="true"><i style="width:${first.percent}%"></i></span>
+        <span class="course-foot">首轮掌握 ${numberSpan(first.master)} / ${numberSpan(first.total)}</span>
+        <span class="mini-grid">${[1, 2, 3, 4].map(level =>
+          `<span class="numbers">L${level} ${progress(course.id, level).percent}%</span>`).join('')}</span>
+      </button>`;
+    }).join('')}</div>`;
+}
 function resetQ() {
   answer = '';
   selected = '';
@@ -104,7 +141,7 @@ function mountPractice(main) {
       <div class="practice-stages" role="group" aria-label="练习阶段">
         ${['选择', '词库', '填空', '大题'].map((label, index) => `
           <button data-stage="${index + 1}" aria-pressed="false">
-            <small>L${index + 1}</small> ${label}
+            <small class="numbers">L${index + 1}</small> ${label}
           </button>`).join('')}
       </div>
       <div class="practice-meta" id="practice-meta">
@@ -159,8 +196,8 @@ function stemHTML(q) {
 
 function renderQuestion(q) {
   const question = `
-    <div class="q-meta"><span class="tag">${E(q.module)}</span><span class="source">${E(q.source)}</span></div>
-    <h3 class="stem">${stage === 4 ? E(q.prompt) : stemHTML(q)}</h3>`;
+    <h3 class="stem">${stage === 4 ? E(q.prompt) : stemHTML(q)}</h3>
+    <div class="q-meta"><span class="tag">${E(q.module)}</span><span class="source" title="${E(q.source)}">${E(q.source)}</span></div>`;
 
   if (stage === 1) {
     return question + '<div class="options">' + choices(q).map((option, index) => {
@@ -189,7 +226,7 @@ function renderAnswerEntry() {
       <textarea id="answer" rows="5" aria-label="作答" placeholder="用自己的语言分点作答。">${E(answer)}</textarea>
       <div class="actions">
         <button class="secondary" data-action="reference">${showRef ? '收起参考' : '查看参考答案'}</button>
-        <button class="primary" data-action="grade">核对关键词</button>
+        <button class="${showRef ? 'secondary' : 'primary'}" data-action="grade">核对关键词</button>
       </div>`;
   }
   return `
@@ -219,12 +256,12 @@ function renderFeedback(q) {
   const hits = keys.filter(key => normalizedAnswer.includes(norm(key)));
   return `
     <div class="reference">${E(q.reference)}</div>
-    ${keys.length ? `<p class="practice-keywords">匹配到 ${hits.length} / ${keys.length} 个关键词</p>
+    ${keys.length ? `<p class="practice-keywords">匹配到 ${numberSpan(hits.length)} / ${numberSpan(keys.length)} 个关键词</p>
       <div class="wordbank">${keys.map(key => `<span class="practice-keyword ${hits.includes(key) ? 'hit' : 'miss'}">${E(key)}</span>`).join('')}</div>` : ''}
     <p class="muted">对照参考答案，自评掌握情况。</p>
     <div class="actions">
       <button class="secondary" data-action="long-wrong">还需复习</button>
-      <button class="primary" data-action="long-ok">已掌握</button>
+      <button class="secondary" data-action="long-ok">已掌握</button>
     </div>
     ${result ? `<p class="practice-recorded" role="status">已记录：${result.ok ? '通过' : '待复习'}</p>` : ''}`;
 }
@@ -238,7 +275,7 @@ function renderPractice() {
   const topics = [...new Set(questions().map(question => question.module))];
   const q = queue[pos];
   $('#practice-title').textContent = course.name;
-  $('#practice-mastered').textContent = `已掌握 ${current.master} / ${current.total}`;
+  $('#practice-mastered').innerHTML = `已掌握 ${numberSpan(current.master)} / ${numberSpan(current.total)}`;
   document.querySelectorAll('.practice-stages button').forEach(button => {
     button.setAttribute('aria-pressed', String(Number(button.dataset.stage) === stage));
   });
@@ -255,11 +292,12 @@ function renderPractice() {
   }
   if (!q) return;
 
-  $('#practice-position').textContent = `第 ${pos + 1} / ${queue.length} 题`;
-  $('#practice-score').textContent = `本轮 ${sessionRight} / ${session} 通过`;
+  $('#practice-position').innerHTML = `第 ${numberSpan(pos + 1)} / ${numberSpan(queue.length)} 题`;
+  $('#practice-score').innerHTML = `本轮 ${numberSpan(sessionRight)} / ${numberSpan(session)} 通过`;
   $('.practice-meter i').style.transform = `scaleX(${(pos + Number(Boolean(result || showRef))) / queue.length})`;
 
   const hasAnswerEntry = stage !== 1;
+  $('#practice-workspace').classList.toggle('has-answer', hasAnswerEntry);
   placePracticeAnswer();
   const slot = $('#practice-answer-slot');
   slot.hidden = !hasAnswerEntry;
@@ -279,12 +317,23 @@ function renderPractice() {
   const status = $('#practice-feedback-status');
   if (status.textContent !== announcement) status.textContent = announcement;
   $('[data-action="prev"]').disabled = pos === 0;
-  $('[data-action="next"]').textContent = pos === queue.length - 1 ? '完成本轮' : '下一题';
+  const next = $('[data-action="next"]');
+  const keyboardActionPrimary = stage === 4 ? !showRef : stage !== 1 && !result;
+  next.classList.toggle('primary', !keyboardActionPrimary);
+  next.classList.toggle('secondary', keyboardActionPrimary);
+  next.textContent = pos === queue.length - 1 ? '完成本轮' : '下一题';
   $('#practice-shortcuts').textContent = stage === 1 ? 'A–D 选择　Enter 继续' : stage < 4 ? 'Enter 检查 / 继续' : '';
 }
 
 const compactPractice = window.matchMedia('(max-width: 880px), (pointer: coarse)');
-const practiceViewport = { width: 0, restingHeight: 0, keyboardOpen: false, frame: 0 };
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let practiceWidth = 0;
+let restingViewportHeight = 0;
+let answerDockFrame = 0;
+let keyboardOpen = false;
+let pendingFocus = null;
+let answerTouch = null;
 
 function placePracticeAnswer() {
   const slot = $('#practice-answer-slot');
@@ -292,77 +341,116 @@ function placePracticeAnswer() {
   if (slot.parentElement !== host) host.append(slot);
 }
 
-function queuePracticeViewport() {
-  if (!practiceViewport.frame) practiceViewport.frame = requestAnimationFrame(syncPracticeViewport);
-}
-
-function syncPracticeViewport() {
-  const state = practiceViewport;
-  state.frame = 0;
-  const body = document.body;
+function sizePracticeFrame() {
+  const style = document.body.style;
   if (view !== 'practice' || !compactPractice.matches) {
-    state.width = 0;
-    state.keyboardOpen = false;
-    body.style.removeProperty('--practice-layout-height');
-    body.style.removeProperty('--practice-pan');
-    body.classList.remove('practice-keyboard-open');
+    practiceWidth = 0;
+    style.removeProperty('--practice-frame-height');
     return;
   }
 
-  const viewport = window.visualViewport;
-  const unzoomed = !viewport || viewport.scale === 1;
-  const height = viewport?.height ?? window.innerHeight;
   const width = document.documentElement.clientWidth;
-  if (state.width !== width) {
-    body.style.removeProperty('--practice-layout-height');
-    const layoutHeight = body.clientHeight;
-    body.style.setProperty('--practice-layout-height', `${layoutHeight}px`);
-    state.width = width;
-    state.restingHeight = Math.max(layoutHeight, height);
+  if (width === practiceWidth) return;
+  practiceWidth = width;
+  style.removeProperty('--practice-frame-height');
+  const frameHeight = document.body.clientHeight;
+  style.setProperty('--practice-frame-height', `${frameHeight}px`);
+  restingViewportHeight = Math.max(frameHeight, window.visualViewport?.height ?? 0);
+}
+
+function releasePendingFocus() {
+  if (!pendingFocus) return;
+  const { field, timeout } = pendingFocus;
+  clearTimeout(timeout);
+  field.style.removeProperty('--focus-offset');
+  field.classList.remove('answer-focus-pending');
+  pendingFocus = null;
+}
+
+function queueAnswerDock() {
+  if (!answerDockFrame) answerDockFrame = requestAnimationFrame(syncAnswerDock);
+}
+
+function syncAnswerDock() {
+  answerDockFrame = 0;
+  const slot = $('#practice-answer-slot');
+  const viewport = window.visualViewport;
+  const answerFocused = document.activeElement?.id === 'answer';
+  const canDock = view === 'practice' && compactPractice.matches && viewport?.scale === 1;
+  const visibleHeight = viewport?.height ?? window.innerHeight;
+  const wasOpen = keyboardOpen;
+  keyboardOpen = canDock && (answerFocused || keyboardOpen) && restingViewportHeight - visibleHeight > 8;
+  if (canDock && !answerFocused && !keyboardOpen) restingViewportHeight = visibleHeight;
+  if (isIOS && canDock && wasOpen && !keyboardOpen && answerFocused) {
+    // Some WebViews leave the field focused after dismissal. Give the next
+    // tap the same protected focus path instead of letting it reopen natively.
+    document.activeElement.blur();
   }
 
-  const answerFocused = document.activeElement?.id === 'answer';
-  state.keyboardOpen = unzoomed && (answerFocused || state.keyboardOpen) && state.restingHeight - height > 8;
-  if (unzoomed && !answerFocused && !state.keyboardOpen) state.restingHeight = height;
-  body.classList.toggle('practice-keyboard-open', state.keyboardOpen);
+  $('#mobileNav')?.classList.toggle('hidden-by-keyboard', keyboardOpen);
+  $('#practice-footer')?.classList.toggle('hidden-by-keyboard', keyboardOpen);
+  if (!slot) {
+    releasePendingFocus();
+    return;
+  }
 
-  // Fixed elements use layout-viewport coordinates. Counter Safari's native pan
-  // so the question stays at the same point on the visible screen.
-  const pan = unzoomed ? viewport?.offsetTop ?? 0 : 0;
-  body.style.setProperty('--practice-pan', `${pan}px`);
+  const dock = keyboardOpen && !slot.hidden && !$('#practice-workspace').hidden;
+  slot.classList.toggle('keyboard-open', dock);
+  const bottom = viewport ? viewport.offsetTop + visibleHeight : visibleHeight;
+  const slotBottom = slot.getBoundingClientRect().bottom;
+  const lift = dock ? Math.max(0, slotBottom - bottom + 8) : 0;
+  slot.style.setProperty('--answer-lift', `${lift}px`);
 
-  const panels = $('#practice-panels');
-  const slot = $('#practice-answer-slot');
-  const entry = $('#practice-answer-entry');
-  const shouldDock = state.keyboardOpen && !slot.hidden && !$('#practice-workspace').hidden;
-  if (shouldDock && stage === 4) {
-    const panelTop = panels.getBoundingClientRect().top - pan;
-    const room = height - panelTop;
-    slot.classList.toggle('practice-short-editor', room < 205);
-    slot.style.setProperty('--answer-input-limit', `${Math.max(48, room - 102)}px`);
+  if (dock && stage === 4) {
+    const questionTop = $('#practice-panels').getBoundingClientRect().top;
+    const room = bottom - questionTop;
+    slot.classList.toggle('practice-short-editor', room < 224);
+    slot.style.setProperty('--answer-input-limit', `${Math.max(48, room - 112)}px`);
   } else {
     slot.classList.remove('practice-short-editor');
     slot.style.removeProperty('--answer-input-limit');
   }
 
-  const normalBottom = slot.getBoundingClientRect().bottom - pan;
-  const lift = shouldDock ? Math.max(0, normalBottom - height + 8) : 0;
-  slot.style.setProperty('--answer-lift', `${lift}px`);
-  const editorTop = normalBottom - lift - entry.offsetHeight;
-  const panelBottom = panels.getBoundingClientRect().bottom - pan;
-  const clip = shouldDock ? Math.max(0, panelBottom - editorTop) : 0;
-  panels.style.setProperty('--reading-clip', `${clip}px`);
-
-  // Keep enough scroll range for the current line when the keyboard closes.
-  const previousSpace = parseFloat(panels.style.getPropertyValue('--reading-space')) || 0;
-  const neededSpace = panels.scrollTop > 0
-    ? panels.scrollTop + panels.clientHeight - panels.scrollHeight + previousSpace
-    : 0;
-  panels.style.setProperty('--reading-space', `${Math.ceil(Math.max(clip, neededSpace))}px`);
+  if (dock || !answerFocused) releasePendingFocus();
 }
 
-function renderWrong(){let w=mistakes();$('#main').innerHTML='<div class="topline"><span>复习记录</span><span>'+w.length+' 项</span></div><h1>错题本</h1><p class="intro">只看还没有通过的题目，重新做对后自动移除。</p>'+(w.length?'<div class="list">'+w.map(x=>'<button class="list-item" data-revisit="'+x.q.id+'" data-s="'+x.stage+'" data-c="'+x.q.subject+'"><div><small>'+E(getCourse(x.q.subject).name)+' · L'+x.stage+' · '+E(x.q.module)+'</small><p>'+E((x.q.prompt||x.q.stem).slice(0,120))+'</p></div><span class="pill">待复习</span></button>').join('')+'</div>':'<div class="empty"><h2>还没有错题</h2><p>去做几道题吧，答错的自动记在这里。</p><button class="primary" data-view="practice">开始练习</button></div>')}
-function renderSettings(){$('#main').innerHTML='<div class="topline"><span>学习数据</span></div><h1>数据与设置</h1><div class="settings-card"><h2>本地进度</h2><p>练习记录存放在当前浏览器，关闭页面不会主动清除，但更换设备、浏览器或清除网站数据后需要导入备份。</p><div class="actions"><button class="primary" data-action="export">导出进度</button><button class="secondary" data-action="import">导入进度</button><input hidden type="file" id="importfile" accept="application/json,.json"></div></div><div class="settings-card"><h2>离线练习</h2><p data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><p>在 iPhone 或 iPad 的 Safari 中，使用「分享」里的「添加到主屏幕」。在 Android 的 Chrome 中，从菜单选择「安装应用」或「添加到主屏幕」。首次从主屏幕打开时保持联网，等题库下载完即可断网练习。</p></div><div class="settings-card"><h2>题库来源</h2><p>教育心理学、古代汉语、文学理论、教育学、中国当代文学采用获取到的个人复习资料。中国古代文学使用复习重点和23级回忆卷，外国文学依回忆卷及基础知识补充。小题为资料考点改编；大题参考答案不等于官方评分细则。题库还可以继续扩充。</p><div class="muted">'+full.length+' 小考点 · '+long.length+' 大题</div></div><div class="settings-card"><h2>清除进度</h2><p>清除本机全部刷题记录，无法撤销。建议先导出备份。</p><button class="danger" data-action="reset">清除本机记录</button></div>'}
+if (isIOS) {
+  document.addEventListener('touchstart', event => {
+    const field = event.target.closest('#practice-answer-entry #answer');
+    const touch = event.touches[0];
+    answerTouch = field && !field.disabled && document.activeElement !== field && event.touches.length === 1
+      ? { field, x: touch.clientX, y: touch.clientY }
+      : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', event => {
+    const touch = event.touches[0];
+    if (answerTouch && (event.touches.length !== 1 ||
+        Math.hypot(touch.clientX - answerTouch.x, touch.clientY - answerTouch.y) > 8)) answerTouch = null;
+  }, { passive: true });
+  document.addEventListener('touchend', event => {
+    const start = answerTouch;
+    answerTouch = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch || !event.cancelable || Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 8 ||
+        document.elementFromPoint(touch.clientX, touch.clientY) !== start.field) return;
+
+    // Ask WebKit to focus the real field while it is already in the safe area.
+    // Only the field moves temporarily; the reading surface stays in normal flow.
+    event.preventDefault();
+    releasePendingFocus();
+    const { field } = start;
+    const top = window.visualViewport?.offsetTop ?? 0;
+    field.style.setProperty('--focus-offset', `${Math.min(0, top + 48 - field.getBoundingClientRect().top)}px`);
+    field.classList.add('answer-focus-pending');
+    pendingFocus = { field, timeout: setTimeout(releasePendingFocus, 360) };
+    field.focus({ preventScroll: true });
+    queueAnswerDock();
+  }, { passive: false });
+  document.addEventListener('touchcancel', () => { answerTouch = null; }, { passive: true });
+}
+
+function renderWrong(){let w=mistakes();$('#main').innerHTML='<h1>错题本</h1><p class="muted">'+numberSpan(w.length)+' 项</p><p class="intro">只看还没有通过的题目，重新做对后自动移除。</p>'+(w.length?'<div class="list">'+w.map(x=>'<button class="list-item" data-revisit="'+x.q.id+'" data-s="'+x.stage+'" data-c="'+x.q.subject+'"><div><small>'+E(getCourse(x.q.subject).name)+' · L'+x.stage+' · '+E(x.q.module)+'</small><p>'+E((x.q.prompt||x.q.stem).slice(0,120))+'</p></div><span class="pill">待复习</span></button>').join('')+'</div>':'<div class="empty"><h2>还没有错题</h2><p>去做几道题吧，答错的自动记在这里。</p><button class="primary" data-view="practice">开始练习</button></div>')}
+function renderSettings(){$('#main').innerHTML='<h1>数据与设置</h1><div class="settings-card"><h2>本地进度</h2><p>练习记录存放在当前浏览器，关闭页面不会主动清除，但更换设备、浏览器或清除网站数据后需要导入备份。</p><div class="actions"><button class="primary" data-action="export">导出进度</button><button class="secondary" data-action="import">导入进度</button><input hidden type="file" id="importfile" accept="application/json,.json"></div></div><div class="settings-card"><h2>离线练习</h2><p data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><p>在 iPhone 或 iPad 的 Safari 中，使用「分享」里的「添加到主屏幕」。首次从主屏幕打开时保持联网，等题库下载完即可断网练习。</p></div><div class="settings-card"><h2>题库来源</h2><p>教育心理学、古代汉语、文学理论、教育学、中国当代文学采用获取到的个人复习资料。中国古代文学使用复习重点和23级回忆卷，外国文学依回忆卷及基础知识补充。小题为资料考点改编；大题参考答案不等于官方评分细则。题库还可以继续扩充。</p><div class="muted">'+numberSpan(full.length)+' 小考点 · '+numberSpan(long.length)+' 大题</div></div><div class="settings-card"><h2>清除进度</h2><p>清除本机全部刷题记录，无法撤销。建议先导出备份。</p><button class="danger" data-action="reset">清除本机记录</button></div>'}
 function render() {
   document.body.dataset.screen = view;
   document.documentElement.classList.toggle('practice-screen', view === 'practice');
@@ -371,7 +459,8 @@ function render() {
   else if (view === 'practice') renderPractice();
   else if (view === 'wrong') renderWrong();
   else if (view === 'settings') renderSettings();
-  queuePracticeViewport();
+  sizePracticeFrame();
+  queueAnswerDock();
 }
 const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s，、。；：！？、“”‘’（）《》,.;:!?"'()\/—\-]/g,'');
 function record(ok, reveal = false) {
@@ -411,7 +500,7 @@ function move(direction) {
 }
 function openView(v){if(v==='practice'){start(subject,stage,last.id);return}view=v;render();window.scrollTo(0,0)}
 document.addEventListener('mousedown', event => {
-  if (document.body.classList.contains('practice-keyboard-open') && event.target.closest('#practice-answer-entry button')) {
+  if ($('#practice-answer-slot')?.classList.contains('keyboard-open') && event.target.closest('#practice-answer-entry button')) {
     event.preventDefault();
   }
 });
@@ -434,17 +523,18 @@ document.addEventListener('click', ev => {
   case'long-ok':record(true);break;case'long-wrong':record(false);break;case'export':{let blob=new Blob([JSON.stringify({version:1,records,last:{subject,stage,module,id:queue[pos]?.id}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='七科练习室-学习进度.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}case'import':$('#importfile').click();break;case'reset':if(confirm('确定清除全部本机进度吗？')){records={};save();render();toast('已清除进度')}break}});
 document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});
 document.addEventListener('change',async e=>{let id=e.target.id;if(id==='subject'){start(e.target.value,stage)}else if(id==='module'){module=e.target.value;makeQueue();render();save()}else if(id==='filter'){filter=e.target.value;makeQueue();render();save()}else if(id==='importfile'&&e.target.files[0]){try{let d=JSON.parse(await e.target.files[0].text());if(d.version!==1||!d.records||typeof d.records!=='object')throw Error();let verified={};for(let [k,r] of Object.entries(d.records)){if(IDs.has(k.split(':')[0])&&[1,2,3,4].includes(Number(k.split(':')[1]))&&typeof r.ok==='boolean'&&Number.isFinite(r.at))verified[k]=r}records={...records,...verified};save();render();toast('进度已合并')}catch{toast('备份文件格式不正确')}}});
-window.addEventListener('resize', queuePracticeViewport);
-window.visualViewport?.addEventListener('resize', queuePracticeViewport);
-window.visualViewport?.addEventListener('scroll', queuePracticeViewport);
-document.addEventListener('focusin', queuePracticeViewport);
-document.addEventListener('focusout', queuePracticeViewport);
-document.addEventListener('scroll', event => {
-  if (event.target.id === 'practice-panels') queuePracticeViewport();
-}, { capture: true, passive: true });
+window.addEventListener('resize', () => {
+  sizePracticeFrame();
+  queueAnswerDock();
+});
+window.visualViewport?.addEventListener('resize', queueAnswerDock);
+window.visualViewport?.addEventListener('scroll', queueAnswerDock);
+document.addEventListener('focusin', queueAnswerDock);
+document.addEventListener('focusout', queueAnswerDock);
 compactPractice.addEventListener('change', () => {
   if (view === 'practice') placePracticeAnswer();
-  queuePracticeViewport();
+  sizePracticeFrame();
+  queueAnswerDock();
 });
 document.addEventListener('keydown',e=>{
   if (view !== 'practice' || e.isComposing) return;
