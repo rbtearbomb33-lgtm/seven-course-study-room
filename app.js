@@ -119,12 +119,14 @@ function mountPractice(main) {
               <h2 class="practice-panel-title">题目</h2>
               <article id="practice-question-content"></article>
             </div>
-            <div class="practice-answer-entry" id="practice-answer-entry" hidden></div>
           </section>
           <section class="practice-panel" id="practice-feedback" aria-label="答案与解析" tabindex="0">
             <h2 class="practice-panel-title">答案与解析</h2>
             <div id="practice-feedback-content"></div>
           </section>
+        </div>
+        <div class="practice-answer-slot" id="practice-answer-slot" hidden>
+          <div class="practice-answer-entry" id="practice-answer-entry"></div>
         </div>
       </div>
       <span class="visually-hidden" id="practice-feedback-status" role="status"></span>
@@ -258,16 +260,16 @@ function renderPractice() {
   $('.practice-meter i').style.transform = `scaleX(${(pos + Number(Boolean(result || showRef))) / queue.length})`;
 
   const hasAnswerEntry = stage !== 1;
+  placePracticeAnswer();
+  const slot = $('#practice-answer-slot');
+  slot.hidden = !hasAnswerEntry;
+  slot.classList.toggle('practice-long-slot', stage === 4);
   const entry = $('#practice-answer-entry');
-  entry.hidden = !hasAnswerEntry;
   entry.classList.toggle('practice-long-entry', stage === 4);
   entry.innerHTML = hasAnswerEntry ? renderAnswerEntry() : '';
   $('#practice-question-content').innerHTML = renderQuestion(q);
   $('#practice-feedback-content').innerHTML = renderFeedback(q);
-  const panels = $('#practice-panels');
-  panels.classList.toggle('is-long-question', stage === 4);
-  panels.classList.toggle('has-docked-entry', hasAnswerEntry && (stage === 4 ? !showRef : !result));
-  panels.classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
+  $('#practice-panels').classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
   let announcement = '';
   if (stage === 4 && showRef) announcement = '已显示参考答案';
   if (stage !== 4 && result) {
@@ -281,72 +283,95 @@ function renderPractice() {
   $('#practice-shortcuts').textContent = stage === 1 ? 'A–D 选择　Enter 继续' : stage < 4 ? 'Enter 检查 / 继续' : '';
 }
 
-const touchInput = window.matchMedia('(pointer: coarse)');
-const practiceViewport = { width: 0, restingHeight: 0, opening: false, keyboardOpen: false };
+const compactPractice = window.matchMedia('(max-width: 880px), (pointer: coarse)');
+const practiceViewport = { width: 0, restingHeight: 0, keyboardOpen: false, frame: 0 };
 
-function sizePracticeViewport(event) {
-  const viewport = window.visualViewport;
-  const height = viewport?.height ?? window.innerHeight;
-  const isPracticeOnTouchScreen = view === 'practice' && touchInput.matches;
-  const answerFocused = isPracticeOnTouchScreen && document.activeElement?.id === 'answer';
-  const unzoomed = !viewport || viewport.scale === 1;
+function placePracticeAnswer() {
+  const slot = $('#practice-answer-slot');
+  const host = compactPractice.matches ? $('#practice-workspace') : $('#practice-question');
+  if (slot.parentElement !== host) host.append(slot);
+}
+
+function queuePracticeViewport() {
+  if (!practiceViewport.frame) practiceViewport.frame = requestAnimationFrame(syncPracticeViewport);
+}
+
+function syncPracticeViewport() {
   const state = practiceViewport;
-
-  if (unzoomed) {
-    const width = window.innerWidth;
-    if (!isPracticeOnTouchScreen || state.width !== width) {
-      state.width = width;
-      state.restingHeight = Math.max(height, window.innerHeight);
-      state.opening = answerFocused && (state.opening || state.keyboardOpen);
-      state.keyboardOpen = false;
-    }
-    if (answerFocused && event?.type === 'focusin' && !state.keyboardOpen) {
-      state.restingHeight = Math.max(state.restingHeight, height);
-      state.opening = true;
-    }
-    // Keep the bars hidden until the viewport recovers, even when the input blurs first.
-    const heightLost = state.restingHeight - height;
-    const threshold = state.keyboardOpen ? 24 : 90;
-    state.keyboardOpen = (answerFocused || state.keyboardOpen) && heightLost > threshold;
-    if (state.keyboardOpen || !answerFocused || heightLost < -90) state.opening = false;
-    if (!state.keyboardOpen && !state.opening) state.restingHeight = height;
-  } else {
-    if (!answerFocused) {
-      state.opening = false;
-      state.keyboardOpen = false;
-    } else if (event?.type === 'focusin') {
-      state.opening = true;
-    }
+  state.frame = 0;
+  const body = document.body;
+  if (view !== 'practice' || !compactPractice.matches) {
+    state.width = 0;
+    state.keyboardOpen = false;
+    body.style.removeProperty('--practice-layout-height');
+    body.style.removeProperty('--practice-pan');
+    body.classList.remove('practice-keyboard-open');
+    return;
   }
 
-  const editing = isPracticeOnTouchScreen && (state.opening || state.keyboardOpen);
-  const lockViewport = editing && unzoomed;
-  const style = document.body.style;
-  if (lockViewport) {
-    style.setProperty('--practice-height', `${height}px`);
-    // Safari can pan the visual viewport separately from the document on focus.
-    const offsetTop = Math.max(0, viewport?.offsetTop ?? 0);
-    style.setProperty('--practice-viewport-top', `${offsetTop}px`);
-  } else {
-    style.removeProperty('--practice-height');
-    style.removeProperty('--practice-viewport-top');
+  const viewport = window.visualViewport;
+  const unzoomed = !viewport || viewport.scale === 1;
+  const height = viewport?.height ?? window.innerHeight;
+  const width = document.documentElement.clientWidth;
+  if (state.width !== width) {
+    body.style.removeProperty('--practice-layout-height');
+    const layoutHeight = body.clientHeight;
+    body.style.setProperty('--practice-layout-height', `${layoutHeight}px`);
+    state.width = width;
+    state.restingHeight = Math.max(layoutHeight, height);
   }
-  document.documentElement.classList.toggle('practice-viewport-locked', lockViewport);
-  document.body.classList.toggle('practice-editing', editing);
-  document.body.classList.toggle('practice-typing', editing && (stage === 4 || height < 430));
-  document.body.classList.toggle('practice-compact-entry', editing && stage === 4 && height < 240);
+
+  const answerFocused = document.activeElement?.id === 'answer';
+  state.keyboardOpen = unzoomed && (answerFocused || state.keyboardOpen) && state.restingHeight - height > 8;
+  if (unzoomed && !answerFocused && !state.keyboardOpen) state.restingHeight = height;
+  body.classList.toggle('practice-keyboard-open', state.keyboardOpen);
+
+  // Fixed elements use layout-viewport coordinates. Counter Safari's native pan
+  // so the question stays at the same point on the visible screen.
+  const pan = unzoomed ? viewport?.offsetTop ?? 0 : 0;
+  body.style.setProperty('--practice-pan', `${pan}px`);
+
+  const panels = $('#practice-panels');
+  const slot = $('#practice-answer-slot');
+  const entry = $('#practice-answer-entry');
+  const shouldDock = state.keyboardOpen && !slot.hidden && !$('#practice-workspace').hidden;
+  if (shouldDock && stage === 4) {
+    const panelTop = panels.getBoundingClientRect().top - pan;
+    const room = height - panelTop;
+    slot.classList.toggle('practice-short-editor', room < 205);
+    slot.style.setProperty('--answer-input-limit', `${Math.max(48, room - 102)}px`);
+  } else {
+    slot.classList.remove('practice-short-editor');
+    slot.style.removeProperty('--answer-input-limit');
+  }
+
+  const normalBottom = slot.getBoundingClientRect().bottom - pan;
+  const lift = shouldDock ? Math.max(0, normalBottom - height + 8) : 0;
+  slot.style.setProperty('--answer-lift', `${lift}px`);
+  const editorTop = normalBottom - lift - entry.offsetHeight;
+  const panelBottom = panels.getBoundingClientRect().bottom - pan;
+  const clip = shouldDock ? Math.max(0, panelBottom - editorTop) : 0;
+  panels.style.setProperty('--reading-clip', `${clip}px`);
+
+  // Keep enough scroll range for the current line when the keyboard closes.
+  const previousSpace = parseFloat(panels.style.getPropertyValue('--reading-space')) || 0;
+  const neededSpace = panels.scrollTop > 0
+    ? panels.scrollTop + panels.clientHeight - panels.scrollHeight + previousSpace
+    : 0;
+  panels.style.setProperty('--reading-space', `${Math.ceil(Math.max(clip, neededSpace))}px`);
 }
 
 function renderWrong(){let w=mistakes();$('#main').innerHTML='<div class="topline"><span>复习记录</span><span>'+w.length+' 项</span></div><h1>错题本</h1><p class="intro">只看还没有通过的题目，重新做对后自动移除。</p>'+(w.length?'<div class="list">'+w.map(x=>'<button class="list-item" data-revisit="'+x.q.id+'" data-s="'+x.stage+'" data-c="'+x.q.subject+'"><div><small>'+E(getCourse(x.q.subject).name)+' · L'+x.stage+' · '+E(x.q.module)+'</small><p>'+E((x.q.prompt||x.q.stem).slice(0,120))+'</p></div><span class="pill">待复习</span></button>').join('')+'</div>':'<div class="empty"><h2>还没有错题</h2><p>去做几道题吧，答错的自动记在这里。</p><button class="primary" data-view="practice">开始练习</button></div>')}
 function renderSettings(){$('#main').innerHTML='<div class="topline"><span>学习数据</span></div><h1>数据与设置</h1><div class="settings-card"><h2>本地进度</h2><p>练习记录存放在当前浏览器，关闭页面不会主动清除，但更换设备、浏览器或清除网站数据后需要导入备份。</p><div class="actions"><button class="primary" data-action="export">导出进度</button><button class="secondary" data-action="import">导入进度</button><input hidden type="file" id="importfile" accept="application/json,.json"></div></div><div class="settings-card"><h2>离线练习</h2><p data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><p>在 iPhone 或 iPad 的 Safari 中，使用「分享」里的「添加到主屏幕」。在 Android 的 Chrome 中，从菜单选择「安装应用」或「添加到主屏幕」。首次从主屏幕打开时保持联网，等题库下载完即可断网练习。</p></div><div class="settings-card"><h2>题库来源</h2><p>教育心理学、古代汉语、文学理论、教育学、中国当代文学采用获取到的个人复习资料。中国古代文学使用复习重点和23级回忆卷，外国文学依回忆卷及基础知识补充。小题为资料考点改编；大题参考答案不等于官方评分细则。题库还可以继续扩充。</p><div class="muted">'+full.length+' 小考点 · '+long.length+' 大题</div></div><div class="settings-card"><h2>清除进度</h2><p>清除本机全部刷题记录，无法撤销。建议先导出备份。</p><button class="danger" data-action="reset">清除本机记录</button></div>'}
 function render() {
   document.body.dataset.screen = view;
+  document.documentElement.classList.toggle('practice-screen', view === 'practice');
   renderNav();
   if (view === 'home') renderHome();
   else if (view === 'practice') renderPractice();
   else if (view === 'wrong') renderWrong();
   else if (view === 'settings') renderSettings();
-  sizePracticeViewport();
+  queuePracticeViewport();
 }
 const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s，、。；：！？、“”‘’（）《》,.;:!?"'()\/—\-]/g,'');
 function record(ok, reveal = false) {
@@ -386,7 +411,7 @@ function move(direction) {
 }
 function openView(v){if(v==='practice'){start(subject,stage,last.id);return}view=v;render();window.scrollTo(0,0)}
 document.addEventListener('mousedown', event => {
-  if (document.body.classList.contains('practice-editing') && event.target.closest('#practice-answer-entry button')) {
+  if (document.body.classList.contains('practice-keyboard-open') && event.target.closest('#practice-answer-entry button')) {
     event.preventDefault();
   }
 });
@@ -409,11 +434,18 @@ document.addEventListener('click', ev => {
   case'long-ok':record(true);break;case'long-wrong':record(false);break;case'export':{let blob=new Blob([JSON.stringify({version:1,records,last:{subject,stage,module,id:queue[pos]?.id}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='七科练习室-学习进度.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}case'import':$('#importfile').click();break;case'reset':if(confirm('确定清除全部本机进度吗？')){records={};save();render();toast('已清除进度')}break}});
 document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});
 document.addEventListener('change',async e=>{let id=e.target.id;if(id==='subject'){start(e.target.value,stage)}else if(id==='module'){module=e.target.value;makeQueue();render();save()}else if(id==='filter'){filter=e.target.value;makeQueue();render();save()}else if(id==='importfile'&&e.target.files[0]){try{let d=JSON.parse(await e.target.files[0].text());if(d.version!==1||!d.records||typeof d.records!=='object')throw Error();let verified={};for(let [k,r] of Object.entries(d.records)){if(IDs.has(k.split(':')[0])&&[1,2,3,4].includes(Number(k.split(':')[1]))&&typeof r.ok==='boolean'&&Number.isFinite(r.at))verified[k]=r}records={...records,...verified};save();render();toast('进度已合并')}catch{toast('备份文件格式不正确')}}});
-window.addEventListener('resize', sizePracticeViewport);
-window.visualViewport?.addEventListener('resize', sizePracticeViewport);
-window.visualViewport?.addEventListener('scroll', sizePracticeViewport);
-document.addEventListener('focusin', sizePracticeViewport);
-document.addEventListener('focusout', () => requestAnimationFrame(sizePracticeViewport));
+window.addEventListener('resize', queuePracticeViewport);
+window.visualViewport?.addEventListener('resize', queuePracticeViewport);
+window.visualViewport?.addEventListener('scroll', queuePracticeViewport);
+document.addEventListener('focusin', queuePracticeViewport);
+document.addEventListener('focusout', queuePracticeViewport);
+document.addEventListener('scroll', event => {
+  if (event.target.id === 'practice-panels') queuePracticeViewport();
+}, { capture: true, passive: true });
+compactPractice.addEventListener('change', () => {
+  if (view === 'practice') placePracticeAnswer();
+  queuePracticeViewport();
+});
 document.addEventListener('keydown',e=>{
   if (view !== 'practice' || e.isComposing) return;
   const settings = $('.practice-settings[open]');
