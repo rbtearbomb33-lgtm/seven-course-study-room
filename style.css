@@ -589,7 +589,8 @@ body[data-screen="practice"] main {
   }
 
   body.practice-keyboard-open .mobile-nav,
-  body.practice-keyboard-open .practice-footer {
+  body.practice-keyboard-open .practice-footer,
+  body.practice-keyboard-open .practice-long-entry [data-action="reference"] {
     visibility: hidden;
   }
 
