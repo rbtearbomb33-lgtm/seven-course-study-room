@@ -1,10 +1,10 @@
 const cachePrefix = 'seven-course-study-room-';
-const cacheName = cachePrefix + '2';
+const cacheName = cachePrefix + '3';
 const home = new URL('./', self.registration.scope);
 const assets = new Set([
-  'style.css?v=2',
+  'style.css?v=3',
   'bank.js?v=2',
-  'app.js?v=2',
+  'app.js?v=3',
   'manifest.webmanifest',
   'icon-192.png',
   'icon-512.png'
