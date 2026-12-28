@@ -22,30 +22,44 @@ async function prepareOffline() {
   }
 
   try {
-    const registration = await navigator.serviceWorker.register('./sw.js', {
+    const revision = $('meta[name="study-room-shell"]').content;
+    const workerUrl = new URL('./sw.js?v=' + revision, document.baseURI);
+    const registration = await navigator.serviceWorker.register(workerUrl, {
       updateViaCache: 'none'
     });
-    const installing = registration.installing;
-    installing?.addEventListener('statechange', () => {
-      if (installing.state === 'redundant' && !registration.active) {
-        setOfflineStatus('failed');
+    const markReady = async () => {
+      const worker = navigator.serviceWorker.controller;
+      if (worker?.scriptURL !== workerUrl.href) return;
+      if (worker.state !== 'activated') {
+        worker.addEventListener('statechange', checkReady, { once: true });
+        return;
       }
-    });
-    if (!installing && !registration.waiting && !registration.active) {
-      setOfflineStatus('failed');
-    }
+      const cachedPage = await caches.match(registration.scope, {
+        cacheName: 'seven-course-study-room-' + revision
+      });
+      if (cachedPage) setOfflineStatus('ready');
+    };
+    const checkReady = () => markReady().catch(() => setOfflineStatus('failed'));
+    const watchInstall = () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'redundant') setOfflineStatus('failed');
+      });
+    };
+    watchInstall();
+    registration.addEventListener('updatefound', watchInstall);
+    navigator.serviceWorker.addEventListener('controllerchange', checkReady);
     await navigator.serviceWorker.ready;
-    setOfflineStatus('ready');
+    await markReady();
   } catch {
     setOfflineStatus('failed');
   }
 }
 
-const storageKey='study-room-v1',meta={psych:['心','#e9f1eb','#4d785d'],lang:['字','#eee8f7','#715a97'],theory:['论','#eceafa','#655e9b'],modern:['今','#f7ece5','#986a4b'],edu:['教','#e8eff5','#53738b'],ancient:['古','#f3eee0','#8c773d'],foreign:['外','#e7edf8','#526a9a']};
+const storageKey='study-room-v1',courseGlyphs={psych:'心',lang:'字',theory:'论',modern:'今',edu:'教',ancient:'古',foreign:'外'};
 let saved={};try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{}
 let records=saved.records&&typeof saved.records==='object'?saved.records:{},last=saved.last||{},view='home',subject=B.courses.some(c=>c.id===last.subject)?last.subject:'psych',stage=[1,2,3,4].includes(last.stage)?last.stage:1,module='全部专题',filter='all',queue=[],pos=0,answer='',result=null,showRef=false,selected='',session=0,sessionRight=0;
 const full=B.questions, long=B.longQuestions, all=[...full,...long], IDs=new Set(all.map(q=>q.id));
-let practicePane = 'question';
 const desc=['','第一遍知识输入','带提示回忆','无提示主动提取','完整组织答案'];
 const getCourse=id=>B.courses.find(c=>c.id===id),qid=(q,s=stage)=>q.id+':'+s;
 const save=()=>{last={subject,stage,module,id:queue[pos]?.id||last.id};try{localStorage.setItem(storageKey,JSON.stringify({records,last}))}catch{toast('本机存储不可用，请导出备份')}};
@@ -54,15 +68,14 @@ function questions(c=subject,st=stage){return(st===4?long:full).filter(q=>q.subj
 function progress(c,st){let qs=questions(c,st),master=qs.filter(q=>records[qid(q,st)]?.ok).length,tried=qs.filter(q=>records[qid(q,st)]).length;return{master,tried,total:qs.length,percent:qs.length?Math.round(master/qs.length*100):0}}
 function mistakes(){return Object.entries(records).filter(([k,r])=>!r.ok&&IDs.has(k.split(':')[0])).map(([k,r])=>({q:all.find(x=>x.id===k.split(':')[0]),stage:Number(k.split(':')[1]),r,key:k})).sort((a,b)=>b.r.at-a.r.at)}
 function pastToday(){let start=new Date();start.setHours(0,0,0,0);return Object.values(records).filter(r=>r.at>=start.getTime()).length}
-function renderNav(){const wrong=mistakes().length;$('#nav').innerHTML='<button data-view="home" class="'+(view==='home'?'active':'')+'"><span class="nav-icon">⌂</span> 学习首页</button><button data-view="wrong" class="'+(view==='wrong'?'active':'')+'"><span class="nav-icon">◎</span> 错题本 <span class="nav-count">'+wrong+'</span></button><div class="nav-title">我的课程</div>'+B.courses.map(c=>'<button class="'+(view==='practice'&&subject===c.id?'active':'')+'" data-course="'+c.id+'"><span class="nav-icon">'+meta[c.id][0]+'</span>'+E(c.name)+'</button>').join('');document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
-function renderHome(){let total=full.length, tried=Object.entries(records).filter(([k,v])=>IDs.has(k.split(':')[0])).length, mastered=Object.values(records).filter(r=>r.ok).length;let c=getCourse(subject);$('#main').innerHTML='<div class="topline"><span>期末复习 · 七门课程</span><span>'+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'})+'</span></div><h1>今天先做一道题。</h1><p class="intro" data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><div class="hero"><div><div class="eyebrow">继续学习</div><h2>'+E(c.name)+' · L'+stage+'</h2><p>'+E(desc[stage])+'　'+progress(subject,stage).master+' / '+progress(subject,stage).total+' 已通过</p></div><button class="primary" data-action="continue">开始练习</button></div><div class="stats"><div class="stat"><span>今日练过</span><strong>'+pastToday()+'</strong></div><div class="stat"><span>已通过题次</span><strong>'+mastered+'</strong></div><div class="stat"><span>待复习错题</span><strong>'+mistakes().length+'</strong></div></div><div class="section-head"><h2>全部课程</h2><span class="muted">'+total+' 个小考点 · '+long.length+' 道大题</span></div><div class="courses">'+B.courses.map(c=>{let p=progress(c.id,1), l=progress(c.id,4);return '<button class="course-card" data-course="'+c.id+'"><div class="course-row"><span class="course-glyph" style="--tint:'+meta[c.id][1]+';--accent2:'+meta[c.id][2]+'">'+meta[c.id][0]+'</span><div><div class="course-title">'+E(c.name)+'</div><div class="muted">'+p.total+' 小考点 · '+l.total+' 大题</div></div></div><div class="progress"><i style="width:'+p.percent+'%"></i></div><div class="course-foot"><span>首轮掌握 '+p.master+'/'+p.total+'</span><span>'+p.percent+'%</span></div><div class="mini-grid">'+[1,2,3,4].map(st=>'<span>L'+st+'<b>'+progress(c.id,st).percent+'%</b></span>').join('')+'</div></button>'}).join('')+'</div><p class="muted" style="margin-top:24px">按已获取资料整理与补充，非完整官方题库。每题标注来源类型。</p>'}
+function renderNav(){const wrong=mistakes().length;$('#nav').innerHTML='<button data-view="home" class="'+(view==='home'?'active':'')+'"><span class="nav-icon">⌂</span> 学习首页</button><button data-view="wrong" class="'+(view==='wrong'?'active':'')+'"><span class="nav-icon">◎</span> 错题本 <span class="nav-count">'+wrong+'</span></button><div class="nav-title">我的课程</div>'+B.courses.map(c=>'<button class="'+(view==='practice'&&subject===c.id?'active':'')+'" data-course="'+c.id+'"><span class="nav-icon">'+courseGlyphs[c.id]+'</span>'+E(c.name)+'</button>').join('');document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
+function renderHome(){let total=full.length, tried=Object.entries(records).filter(([k,v])=>IDs.has(k.split(':')[0])).length, mastered=Object.values(records).filter(r=>r.ok).length;let c=getCourse(subject);$('#main').innerHTML='<div class="topline"><span>期末复习 · 七门课程</span><span>'+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'})+'</span></div><h1>七科练习室</h1><p class="intro" data-offline-status role="status">'+offlineMessages[offlineStatus]+'</p><div class="hero"><div><div class="eyebrow">继续学习</div><h2>'+E(c.name)+' · L'+stage+'</h2><p>'+E(desc[stage])+'　'+progress(subject,stage).master+' / '+progress(subject,stage).total+' 已通过</p></div><button class="primary" data-action="continue">开始练习</button></div><div class="stats"><div class="stat"><span>今日练过</span><strong>'+pastToday()+'</strong></div><div class="stat"><span>已通过题次</span><strong>'+mastered+'</strong></div><div class="stat"><span>待复习错题</span><strong>'+mistakes().length+'</strong></div></div><div class="section-head"><h2>全部课程</h2><span class="muted">'+total+' 个小考点 · '+long.length+' 道大题</span></div><div class="courses">'+B.courses.map(c=>{let p=progress(c.id,1), l=progress(c.id,4);return '<button class="course-card" data-course="'+c.id+'"><div class="course-row"><span class="course-glyph">'+courseGlyphs[c.id]+'</span><div><div class="course-title">'+E(c.name)+'</div><div class="muted">'+p.total+' 小考点 · '+l.total+' 大题</div></div></div><div class="progress"><i style="width:'+p.percent+'%"></i></div><div class="course-foot"><span>首轮掌握 '+p.master+'/'+p.total+'</span><span>'+p.percent+'%</span></div><div class="mini-grid">'+[1,2,3,4].map(st=>'<span>L'+st+'<b>'+progress(c.id,st).percent+'%</b></span>').join('')+'</div></button>'}).join('')+'</div><p class="muted" style="margin-top:24px">按已获取资料整理与补充，非完整官方题库。每题标注来源类型。</p>'}
 function resetQ() {
   answer = '';
   selected = '';
   result = null;
   showRef = false;
-  practicePane = 'question';
-  for (const id of ['practice-question', 'practice-feedback']) {
+  for (const id of ['practice-panels', 'practice-question', 'practice-feedback']) {
     const panel = document.getElementById(id);
     if (panel) panel.scrollTop = 0;
   }
@@ -100,10 +113,6 @@ function mountPractice(main) {
         <span id="practice-score"></span>
       </div>
       <div class="practice-workspace" id="practice-workspace">
-        <div class="practice-pane-switch" role="group" aria-label="答题区">
-          <button data-pane="question" aria-controls="practice-question" aria-pressed="true">题目</button>
-          <button data-pane="feedback" aria-controls="practice-feedback" aria-pressed="false">答案与解析</button>
-        </div>
         <div class="practice-panels" id="practice-panels">
           <section class="practice-panel" id="practice-question" aria-label="题目" tabindex="0">
             <h2 class="practice-panel-title">题目</h2>
@@ -115,6 +124,7 @@ function mountPractice(main) {
           </section>
         </div>
       </div>
+      <span class="visually-hidden" id="practice-feedback-status" role="status"></span>
       <div class="empty practice-empty" id="practice-empty" hidden>
         <h2>这个范围没有待练题目</h2>
         <p>可以切换专题或练习范围。</p>
@@ -138,14 +148,6 @@ function updateSelect(id, options, value) {
   select.value = value;
 }
 
-function showPracticePane(pane) {
-  practicePane = pane;
-  $('#practice-panels').dataset.pane = pane;
-  document.querySelectorAll('.practice-pane-switch button').forEach(button => {
-    button.setAttribute('aria-pressed', String(button.dataset.pane === pane));
-  });
-}
-
 function stemHTML(q) {
   return E(q.stem).replaceAll('□', '<span class="blank">____</span>');
 }
@@ -158,8 +160,11 @@ function renderQuestion(q) {
   if (stage === 1) {
     return question + '<div class="options">' + choices(q).map((option, index) => {
       const state = !result ? '' : option === q.answer ? 'correct' : option === selected ? 'wrong' : '';
+      const mark = state === 'correct' ? '✓' : state === 'wrong' ? '×' : '';
+      const label = state === 'correct' ? '正确答案' : '你的选项，答错了';
       return `<button class="option ${state}" data-option="${E(option)}" ${result ? 'disabled' : ''}>
-        <span class="letter">${'ABCD'[index]}</span><span>${E(option)}</span>
+        <span class="letter">${'ABCD'[index]}</span><span class="option-text">${E(option)}</span>
+        ${mark ? `<span class="choice-mark" aria-hidden="true">${mark}</span><span class="visually-hidden">${label}</span>` : ''}
       </button>`;
     }).join('') + '</div>';
   }
@@ -192,7 +197,7 @@ function renderFeedback(q) {
 
   if (stage !== 4) {
     const good = result.ok;
-    return `<div class="feedback ${good ? 'good' : 'bad'}" role="status">
+    return `<div class="feedback ${good ? 'good' : 'bad'}">
       <strong>${good ? '答对了' : result.reveal ? '已显示答案' : '再复习一下'}</strong>
       <p><b>答案</b>　${E(q.answer)}</p>
     </div>
@@ -248,16 +253,18 @@ function renderPractice() {
 
   $('#practice-question-content').innerHTML = renderQuestion(q);
   $('#practice-feedback-content').innerHTML = renderFeedback(q);
+  $('#practice-panels').classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
+  let announcement = '';
+  if (stage === 4 && showRef) announcement = '已显示参考答案';
+  if (stage !== 4 && result) {
+    announcement = result.ok ? '答对了，已显示解析' : '答错了，已显示解析';
+    if (result.reveal) announcement = '已显示答案';
+  }
+  const status = $('#practice-feedback-status');
+  if (status.textContent !== announcement) status.textContent = announcement;
   $('[data-action="prev"]').disabled = pos === 0;
   $('[data-action="next"]').textContent = pos === queue.length - 1 ? '完成本轮' : '下一题';
   $('#practice-shortcuts').textContent = stage === 1 ? 'A–D 选择　Enter 继续' : stage < 4 ? 'Enter 检查 / 继续' : '';
-  showPracticePane(practicePane);
-}
-
-function openPracticeFeedback() {
-  showPracticePane('feedback');
-  $('#practice-feedback').scrollTop = 0;
-  $('#practice-feedback').focus({ preventScroll: true });
 }
 
 function sizePracticeViewport() {
@@ -301,7 +308,6 @@ function record(ok, reveal = false) {
   result = { ok, reveal };
   save();
   render();
-  openPracticeFeedback();
 }
 function check(){if(!answer.trim()){toast('先填一个答案');return}let q=queue[pos];record([q.answer,...q.aliases].some(a=>norm(a)===norm(answer)))}
 function move(direction) {
@@ -325,22 +331,16 @@ document.addEventListener('click', ev => {
   if (settings && !settings.contains(ev.target)) settings.open = false;
   const b = ev.target.closest('button');
   if (!b || b.disabled) return;
-  if (b.dataset.pane) {
-    showPracticePane(b.dataset.pane);
-    return;
-  }
   if(b.dataset.course){start(b.dataset.course,1);return}if(b.dataset.view){openView(b.dataset.view);return}if(b.dataset.stage){stage=Number(b.dataset.stage);module='全部专题';makeQueue();save();render();return}if(b.dataset.option!==undefined&&!result){selected=b.dataset.option;record(selected===queue[pos].answer);return}if(b.dataset.word!==undefined){answer=b.dataset.word;$('#answer').value=answer;return}if(b.dataset.revisit){start(b.dataset.c,Number(b.dataset.s),b.dataset.revisit,'wrong');return}let a=b.dataset.action;if(!a)return;switch(a){case'continue':start(subject,stage,last.subject===subject&&last.stage===stage?last.id:null);break;case'check':check();break;case'reveal':record(false,true);break;case'self-correct':record(true);break;case'next':move(1);break;case'prev':move(-1);break;case'retry':resetQ();render();$('#practice-question').focus({ preventScroll: true });break;case'all':filter='all';module='全部专题';makeQueue();save();render();$('#practice-question').focus({ preventScroll: true });break;case 'reference':
     showRef = !showRef;
-    if (!showRef) practicePane = 'question';
     render();
-    if (showRef) openPracticeFeedback();
-    else $('[data-action="reference"]').focus({ preventScroll: true });
+    $('[data-action="reference"]').focus({ preventScroll: true });
     break;
   case 'grade':
     if (!answer.trim()) { toast('先试着写一点答案'); return; }
     showRef = true;
     render();
-    openPracticeFeedback();
+    $('[data-action="grade"]').focus({ preventScroll: true });
     break;
   case'long-ok':record(true);break;case'long-wrong':record(false);break;case'export':{let blob=new Blob([JSON.stringify({version:1,records,last:{subject,stage,module,id:queue[pos]?.id}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='七科练习室-学习进度.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}case'import':$('#importfile').click();break;case'reset':if(confirm('确定清除全部本机进度吗？')){records={};save();render();toast('已清除进度')}break}});
 document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});

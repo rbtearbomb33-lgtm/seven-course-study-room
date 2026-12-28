@@ -1,13 +1,14 @@
 const cachePrefix = 'seven-course-study-room-';
-const cacheName = cachePrefix + '3';
+const revision = '4';
+const cacheName = cachePrefix + revision;
 const home = new URL('./', self.registration.scope);
 const assets = new Set([
-  'style.css?v=3',
+  'style.css?v=4',
   'bank.js?v=2',
-  'app.js?v=3',
-  'manifest.webmanifest',
-  'icon-192.png',
-  'icon-512.png'
+  'app.js?v=4',
+  'manifest.webmanifest?v=4',
+  'icon-192.png?v=4',
+  'icon-512.png?v=4'
 ].map(path => new URL(path, home).href));
 
 self.addEventListener('install', event => {
@@ -17,13 +18,15 @@ self.addEventListener('install', event => {
 async function cacheApp() {
   const requestOptions = { cache: 'reload', redirect: 'error' };
   const page = await fetch(home, requestOptions);
-  if (!page.ok || !(await page.clone().text()).includes('name="study-room-shell"')) {
+  const shellMarker = `name="study-room-shell" content="${revision}"`;
+  if (!page.ok || !(await page.clone().text()).includes(shellMarker)) {
     throw new Error('The study room was unavailable for offline setup.');
   }
 
   const cache = await caches.open(cacheName);
   await cache.addAll([...assets].map(url => new Request(url, requestOptions)));
   await cache.put(home, page);
+  await self.skipWaiting();
 }
 
 self.addEventListener('activate', event => {
@@ -54,7 +57,6 @@ self.addEventListener('fetch', event => {
 
 async function navigate(request) {
   try {
-    // Let the private site's access checks run while connected.
     return await fetch(request);
   } catch (error) {
     const page = await caches.match(home, { cacheName });
