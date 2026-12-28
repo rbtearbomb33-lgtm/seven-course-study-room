@@ -119,7 +119,7 @@ function mountPractice(main) {
               <h2 class="practice-panel-title">题目</h2>
               <article id="practice-question-content"></article>
             </div>
-            <div class="practice-fill-entry" id="practice-fill-entry" hidden></div>
+            <div class="practice-answer-entry" id="practice-answer-entry" hidden></div>
           </section>
           <section class="practice-panel" id="practice-feedback" aria-label="答案与解析" tabindex="0">
             <h2 class="practice-panel-title">答案与解析</h2>
@@ -172,14 +172,7 @@ function renderQuestion(q) {
     }).join('') + '</div>';
   }
 
-  if (stage === 4) {
-    return question + `
-      <textarea id="answer" rows="5" aria-label="作答" placeholder="用自己的语言分点作答。">${E(answer)}</textarea>
-      <div class="actions">
-        <button class="secondary" data-action="reference">${showRef ? '收起参考' : '查看参考答案'}</button>
-        <button class="primary" data-action="grade">核对关键词</button>
-      </div>`;
-  }
+  if (stage === 4) return question;
 
   const words = stage === 2 ? '<div class="wordbank">' + choices(q).map(option =>
     `<button class="word" data-word="${E(option)}" ${result ? 'disabled' : ''}>${E(option)}</button>`
@@ -188,7 +181,15 @@ function renderQuestion(q) {
   return question + words + reveal;
 }
 
-function renderFillEntry() {
+function renderAnswerEntry() {
+  if (stage === 4) {
+    return `
+      <textarea id="answer" rows="5" aria-label="作答" placeholder="用自己的语言分点作答。">${E(answer)}</textarea>
+      <div class="actions">
+        <button class="secondary" data-action="reference">${showRef ? '收起参考' : '查看参考答案'}</button>
+        <button class="primary" data-action="grade">核对关键词</button>
+      </div>`;
+  }
   return `
     <input class="answer-input" id="answer" aria-label="作答" placeholder="输入关键词" enterkeyhint="done"
       value="${E(answer)}" autocomplete="off" ${result ? 'disabled' : ''}>
@@ -256,14 +257,16 @@ function renderPractice() {
   $('#practice-score').textContent = `本轮 ${sessionRight} / ${session} 通过`;
   $('.practice-meter i').style.transform = `scaleX(${(pos + Number(Boolean(result || showRef))) / queue.length})`;
 
-  const isFillQuestion = stage === 2 || stage === 3;
-  const fillEntry = $('#practice-fill-entry');
-  fillEntry.hidden = !isFillQuestion;
-  fillEntry.innerHTML = isFillQuestion ? renderFillEntry() : '';
+  const hasAnswerEntry = stage !== 1;
+  const entry = $('#practice-answer-entry');
+  entry.hidden = !hasAnswerEntry;
+  entry.classList.toggle('practice-long-entry', stage === 4);
+  entry.innerHTML = hasAnswerEntry ? renderAnswerEntry() : '';
   $('#practice-question-content').innerHTML = renderQuestion(q);
   $('#practice-feedback-content').innerHTML = renderFeedback(q);
   const panels = $('#practice-panels');
-  panels.classList.toggle('is-fill-active', isFillQuestion && !result);
+  panels.classList.toggle('is-long-question', stage === 4);
+  panels.classList.toggle('has-docked-entry', hasAnswerEntry && (stage === 4 ? !showRef : !result));
   panels.classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
   let announcement = '';
   if (stage === 4 && showRef) announcement = '已显示参考答案';
@@ -317,11 +320,21 @@ function sizePracticeViewport(event) {
   }
 
   const editing = isPracticeOnTouchScreen && (state.opening || state.keyboardOpen);
+  const lockViewport = editing && unzoomed;
   const style = document.body.style;
-  if (editing && unzoomed && height < window.innerHeight) style.setProperty('--practice-height', `${height}px`);
-  else style.removeProperty('--practice-height');
+  if (lockViewport) {
+    style.setProperty('--practice-height', `${height}px`);
+    // Safari can pan the visual viewport separately from the document on focus.
+    const offsetTop = Math.max(0, viewport?.offsetTop ?? 0);
+    style.setProperty('--practice-viewport-top', `${offsetTop}px`);
+  } else {
+    style.removeProperty('--practice-height');
+    style.removeProperty('--practice-viewport-top');
+  }
+  document.documentElement.classList.toggle('practice-viewport-locked', lockViewport);
   document.body.classList.toggle('practice-editing', editing);
-  document.body.classList.toggle('practice-typing', editing && height < 430);
+  document.body.classList.toggle('practice-typing', editing && (stage === 4 || height < 430));
+  document.body.classList.toggle('practice-compact-entry', editing && stage === 4 && height < 240);
 }
 
 function renderWrong(){let w=mistakes();$('#main').innerHTML='<div class="topline"><span>复习记录</span><span>'+w.length+' 项</span></div><h1>错题本</h1><p class="intro">只看还没有通过的题目，重新做对后自动移除。</p>'+(w.length?'<div class="list">'+w.map(x=>'<button class="list-item" data-revisit="'+x.q.id+'" data-s="'+x.stage+'" data-c="'+x.q.subject+'"><div><small>'+E(getCourse(x.q.subject).name)+' · L'+x.stage+' · '+E(x.q.module)+'</small><p>'+E((x.q.prompt||x.q.stem).slice(0,120))+'</p></div><span class="pill">待复习</span></button>').join('')+'</div>':'<div class="empty"><h2>还没有错题</h2><p>去做几道题吧，答错的自动记在这里。</p><button class="primary" data-view="practice">开始练习</button></div>')}
@@ -373,7 +386,7 @@ function move(direction) {
 }
 function openView(v){if(v==='practice'){start(subject,stage,last.id);return}view=v;render();window.scrollTo(0,0)}
 document.addEventListener('mousedown', event => {
-  if (document.body.classList.contains('practice-editing') && event.target.closest('#practice-fill-entry button')) {
+  if (document.body.classList.contains('practice-editing') && event.target.closest('#practice-answer-entry button')) {
     event.preventDefault();
   }
 });
@@ -398,6 +411,7 @@ document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.
 document.addEventListener('change',async e=>{let id=e.target.id;if(id==='subject'){start(e.target.value,stage)}else if(id==='module'){module=e.target.value;makeQueue();render();save()}else if(id==='filter'){filter=e.target.value;makeQueue();render();save()}else if(id==='importfile'&&e.target.files[0]){try{let d=JSON.parse(await e.target.files[0].text());if(d.version!==1||!d.records||typeof d.records!=='object')throw Error();let verified={};for(let [k,r] of Object.entries(d.records)){if(IDs.has(k.split(':')[0])&&[1,2,3,4].includes(Number(k.split(':')[1]))&&typeof r.ok==='boolean'&&Number.isFinite(r.at))verified[k]=r}records={...records,...verified};save();render();toast('进度已合并')}catch{toast('备份文件格式不正确')}}});
 window.addEventListener('resize', sizePracticeViewport);
 window.visualViewport?.addEventListener('resize', sizePracticeViewport);
+window.visualViewport?.addEventListener('scroll', sizePracticeViewport);
 document.addEventListener('focusin', sizePracticeViewport);
 document.addEventListener('focusout', () => requestAnimationFrame(sizePracticeViewport));
 document.addEventListener('keydown',e=>{
