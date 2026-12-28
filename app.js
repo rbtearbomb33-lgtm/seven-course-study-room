@@ -75,7 +75,7 @@ function resetQ() {
   selected = '';
   result = null;
   showRef = false;
-  for (const id of ['practice-panels', 'practice-question', 'practice-feedback']) {
+  for (const id of ['practice-panels', 'practice-question', 'practice-question-scroll', 'practice-feedback']) {
     const panel = document.getElementById(id);
     if (panel) panel.scrollTop = 0;
   }
@@ -115,8 +115,11 @@ function mountPractice(main) {
       <div class="practice-workspace" id="practice-workspace">
         <div class="practice-panels" id="practice-panels">
           <section class="practice-panel" id="practice-question" aria-label="题目" tabindex="0">
-            <h2 class="practice-panel-title">题目</h2>
-            <article id="practice-question-content"></article>
+            <div id="practice-question-scroll">
+              <h2 class="practice-panel-title">题目</h2>
+              <article id="practice-question-content"></article>
+            </div>
+            <div class="practice-fill-entry" id="practice-fill-entry" hidden></div>
           </section>
           <section class="practice-panel" id="practice-feedback" aria-label="答案与解析" tabindex="0">
             <h2 class="practice-panel-title">答案与解析</h2>
@@ -181,13 +184,15 @@ function renderQuestion(q) {
   const words = stage === 2 ? '<div class="wordbank">' + choices(q).map(option =>
     `<button class="word" data-word="${E(option)}" ${result ? 'disabled' : ''}>${E(option)}</button>`
   ).join('') + '</div>' : '';
-  return question + words + `
+  const reveal = result ? '' : '<button class="secondary" data-action="reveal">想不起来</button>';
+  return question + words + reveal;
+}
+
+function renderFillEntry() {
+  return `
     <input class="answer-input" id="answer" aria-label="作答" placeholder="输入关键词" enterkeyhint="done"
       value="${E(answer)}" autocomplete="off" ${result ? 'disabled' : ''}>
-    ${result ? '' : `<div class="actions">
-      <button class="secondary" data-action="reveal">想不起来</button>
-      <button class="primary" data-action="check">检查答案</button>
-    </div>`}`;
+    ${result ? '' : '<button class="primary" data-action="check">检查答案</button>'}`;
 }
 
 function renderFeedback(q) {
@@ -251,9 +256,15 @@ function renderPractice() {
   $('#practice-score').textContent = `本轮 ${sessionRight} / ${session} 通过`;
   $('.practice-meter i').style.transform = `scaleX(${(pos + Number(Boolean(result || showRef))) / queue.length})`;
 
+  const isFillQuestion = stage === 2 || stage === 3;
+  const fillEntry = $('#practice-fill-entry');
+  fillEntry.hidden = !isFillQuestion;
+  fillEntry.innerHTML = isFillQuestion ? renderFillEntry() : '';
   $('#practice-question-content').innerHTML = renderQuestion(q);
   $('#practice-feedback-content').innerHTML = renderFeedback(q);
-  $('#practice-panels').classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
+  const panels = $('#practice-panels');
+  panels.classList.toggle('is-fill-active', isFillQuestion && !result);
+  panels.classList.toggle('has-feedback', Boolean(stage === 4 ? showRef : result));
   let announcement = '';
   if (stage === 4 && showRef) announcement = '已显示参考答案';
   if (stage !== 4 && result) {
@@ -361,6 +372,11 @@ function move(direction) {
   $('#practice-question').focus({ preventScroll: true });
 }
 function openView(v){if(v==='practice'){start(subject,stage,last.id);return}view=v;render();window.scrollTo(0,0)}
+document.addEventListener('mousedown', event => {
+  if (document.body.classList.contains('practice-editing') && event.target.closest('#practice-fill-entry button')) {
+    event.preventDefault();
+  }
+});
 document.addEventListener('click', ev => {
   const settings = $('.practice-settings[open]');
   if (settings && !settings.contains(ev.target)) settings.open = false;

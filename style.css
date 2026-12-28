@@ -251,6 +251,27 @@ body[data-screen="practice"] main {
   margin-top: 12px;
 }
 
+.practice-fill-entry {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  background: var(--panel);
+}
+
+.practice-fill-entry .answer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 12px;
+  font-size: 1rem;
+}
+
+.practice-fill-entry .primary {
+  flex: none;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
 .practice-panel .feedback {
   margin: 0 0 14px;
   padding: 14px;
@@ -556,4 +577,37 @@ body.practice-editing .practice-footer {
   border-top: 1px solid var(--line);
   padding-top: 8px;
   background: var(--panel);
+}
+
+@media (max-width: 880px), (pointer: coarse) {
+  .practice-panels.is-fill-active {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  #practice-panels.is-fill-active #practice-question {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+    padding-bottom: 2px;
+  }
+
+  #practice-panels.is-fill-active #practice-feedback {
+    display: none;
+  }
+
+  .is-fill-active #practice-question-scroll {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    padding-bottom: 10px;
+  }
+
+  .is-fill-active .practice-fill-entry {
+    margin-top: 0;
+    border-top: 1px solid var(--line);
+    padding: 8px 2px 3px;
+  }
 }
