@@ -398,7 +398,8 @@ body[data-screen="practice"] main {
 .practice-typing .practice-top,
 .practice-typing .practice-stages,
 .practice-typing .practice-meta,
-body.practice-typing .mobile-nav {
+body.practice-editing .mobile-nav,
+body.practice-editing .practice-footer {
   display: none;
 }
 

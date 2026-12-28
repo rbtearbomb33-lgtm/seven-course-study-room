@@ -267,15 +267,50 @@ function renderPractice() {
   $('#practice-shortcuts').textContent = stage === 1 ? 'A–D 选择　Enter 继续' : stage < 4 ? 'Enter 检查 / 继续' : '';
 }
 
-function sizePracticeViewport() {
+const touchInput = window.matchMedia('(pointer: coarse)');
+const practiceViewport = { width: 0, restingHeight: 0, opening: false, keyboardOpen: false };
+
+function sizePracticeViewport(event) {
   const viewport = window.visualViewport;
-  const keyboard = view === 'practice' && document.activeElement?.id === 'answer' && viewport?.scale === 1;
-  if (keyboard && viewport.height < window.innerHeight) {
-    document.body.style.setProperty('--practice-height', `${viewport.height}px`);
+  const height = viewport?.height ?? window.innerHeight;
+  const isPracticeOnTouchScreen = view === 'practice' && touchInput.matches;
+  const answerFocused = isPracticeOnTouchScreen && document.activeElement?.id === 'answer';
+  const unzoomed = !viewport || viewport.scale === 1;
+  const state = practiceViewport;
+
+  if (unzoomed) {
+    const width = window.innerWidth;
+    if (!isPracticeOnTouchScreen || state.width !== width) {
+      state.width = width;
+      state.restingHeight = Math.max(height, window.innerHeight);
+      state.opening = answerFocused && (state.opening || state.keyboardOpen);
+      state.keyboardOpen = false;
+    }
+    if (answerFocused && event?.type === 'focusin' && !state.keyboardOpen) {
+      state.restingHeight = Math.max(state.restingHeight, height);
+      state.opening = true;
+    }
+    // Keep the bars hidden until the viewport recovers, even when the input blurs first.
+    const heightLost = state.restingHeight - height;
+    const threshold = state.keyboardOpen ? 24 : 90;
+    state.keyboardOpen = (answerFocused || state.keyboardOpen) && heightLost > threshold;
+    if (state.keyboardOpen || !answerFocused || heightLost < -90) state.opening = false;
+    if (!state.keyboardOpen && !state.opening) state.restingHeight = height;
   } else {
-    document.body.style.removeProperty('--practice-height');
+    if (!answerFocused) {
+      state.opening = false;
+      state.keyboardOpen = false;
+    } else if (event?.type === 'focusin') {
+      state.opening = true;
+    }
   }
-  document.body.classList.toggle('practice-typing', Boolean(keyboard && viewport.height < 430));
+
+  const editing = isPracticeOnTouchScreen && (state.opening || state.keyboardOpen);
+  const style = document.body.style;
+  if (editing && unzoomed && height < window.innerHeight) style.setProperty('--practice-height', `${height}px`);
+  else style.removeProperty('--practice-height');
+  document.body.classList.toggle('practice-editing', editing);
+  document.body.classList.toggle('practice-typing', editing && height < 430);
 }
 
 function renderWrong(){let w=mistakes();$('#main').innerHTML='<div class="topline"><span>复习记录</span><span>'+w.length+' 项</span></div><h1>错题本</h1><p class="intro">只看还没有通过的题目，重新做对后自动移除。</p>'+(w.length?'<div class="list">'+w.map(x=>'<button class="list-item" data-revisit="'+x.q.id+'" data-s="'+x.stage+'" data-c="'+x.q.subject+'"><div><small>'+E(getCourse(x.q.subject).name)+' · L'+x.stage+' · '+E(x.q.module)+'</small><p>'+E((x.q.prompt||x.q.stem).slice(0,120))+'</p></div><span class="pill">待复习</span></button>').join('')+'</div>':'<div class="empty"><h2>还没有错题</h2><p>去做几道题吧，答错的自动记在这里。</p><button class="primary" data-view="practice">开始练习</button></div>')}
@@ -345,6 +380,7 @@ document.addEventListener('click', ev => {
   case'long-ok':record(true);break;case'long-wrong':record(false);break;case'export':{let blob=new Blob([JSON.stringify({version:1,records,last:{subject,stage,module,id:queue[pos]?.id}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='七科练习室-学习进度.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break}case'import':$('#importfile').click();break;case'reset':if(confirm('确定清除全部本机进度吗？')){records={};save();render();toast('已清除进度')}break}});
 document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});
 document.addEventListener('change',async e=>{let id=e.target.id;if(id==='subject'){start(e.target.value,stage)}else if(id==='module'){module=e.target.value;makeQueue();render();save()}else if(id==='filter'){filter=e.target.value;makeQueue();render();save()}else if(id==='importfile'&&e.target.files[0]){try{let d=JSON.parse(await e.target.files[0].text());if(d.version!==1||!d.records||typeof d.records!=='object')throw Error();let verified={};for(let [k,r] of Object.entries(d.records)){if(IDs.has(k.split(':')[0])&&[1,2,3,4].includes(Number(k.split(':')[1]))&&typeof r.ok==='boolean'&&Number.isFinite(r.at))verified[k]=r}records={...records,...verified};save();render();toast('进度已合并')}catch{toast('备份文件格式不正确')}}});
+window.addEventListener('resize', sizePracticeViewport);
 window.visualViewport?.addEventListener('resize', sizePracticeViewport);
 document.addEventListener('focusin', sizePracticeViewport);
 document.addEventListener('focusout', () => requestAnimationFrame(sizePracticeViewport));
