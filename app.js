@@ -211,10 +211,23 @@ function mountPractice(main) {
       <div class="practice-meta" id="practice-meta">
         <div class="practice-position-group">
           <span id="practice-position" role="status"></span>
-          <label class="question-picker">
-            <span aria-hidden="true">选题</span>
-            <select id="question-picker" aria-label="在当前练习范围选择起始题目"></select>
-          </label>
+          <details class="question-picker" id="question-picker-disclosure">
+            <summary>选题</summary>
+            <div class="question-picker-panel">
+              <form class="question-jump" id="question-jump-form">
+                <label for="question-number">题号 <span class="muted numbers" id="question-number-range"></span></label>
+                <div class="question-jump-row">
+                  <input id="question-number" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off"
+                    aria-describedby="question-number-range question-number-error" placeholder="输入题号">
+                  <button type="submit" class="secondary">跳转</button>
+                </div>
+                <p id="question-number-error" role="status" hidden></p>
+              </form>
+              <label class="question-picker-list">按题干选择
+                <select id="question-picker" aria-label="在当前练习范围选择题目"></select>
+              </label>
+            </div>
+          </details>
         </div>
         <div class="practice-meter" aria-hidden="true"><i></i></div>
         <span id="practice-score"></span>
@@ -363,6 +376,7 @@ function renderPractice() {
   if (!q) return;
 
   $('#practice-position').innerHTML = `第 ${numberSpan(pos + 1)} / ${numberSpan(queue.length)} 题`;
+  $('#question-number-range').textContent = `1–${queue.length}`;
   updateSelect('question-picker', queue.map((question, index) => {
     const prompt = (question.prompt || question.stem).replaceAll('□', '____').replace(/\s+/g, ' ').trim();
     const preview = prompt.length > 44 ? prompt.slice(0, 44) + '…' : prompt;
@@ -407,6 +421,7 @@ let practiceWidth = 0;
 let restingViewportHeight = 0;
 let answerDockFrame = 0;
 let keyboardOpen = false;
+let pickerKeyboardOpen = false;
 let pendingFocus = null;
 let answerTouch = null;
 
@@ -451,19 +466,28 @@ function syncAnswerDock() {
   const slot = $('#practice-answer-slot');
   const viewport = window.visualViewport;
   const answerFocused = document.activeElement?.id === 'answer';
+  const numberFocused = document.activeElement?.id === 'question-number';
   const canDock = view === 'practice' && compactPractice.matches && viewport?.scale === 1;
   const visibleHeight = viewport?.height ?? window.innerHeight;
   const wasOpen = keyboardOpen;
-  keyboardOpen = canDock && (answerFocused || keyboardOpen) && restingViewportHeight - visibleHeight > 8;
-  if (canDock && !answerFocused && !keyboardOpen) restingViewportHeight = visibleHeight;
+  const pickerWasOpen = pickerKeyboardOpen;
+  const reducedViewport = restingViewportHeight - visibleHeight > 8;
+  keyboardOpen = canDock && !numberFocused && (answerFocused || keyboardOpen) && reducedViewport;
+  pickerKeyboardOpen = canDock && !answerFocused && (numberFocused || pickerKeyboardOpen) && reducedViewport;
+  if (canDock && !answerFocused && !numberFocused && !keyboardOpen && !pickerKeyboardOpen) {
+    restingViewportHeight = visibleHeight;
+  }
   if (isIOS && canDock && wasOpen && !keyboardOpen && answerFocused) {
     // Some WebViews leave the field focused after dismissal. Give the next
     // tap the same protected focus path instead of letting it reopen natively.
     document.activeElement.blur();
   }
+  if (isIOS && canDock && pickerWasOpen && !pickerKeyboardOpen && numberFocused) {
+    document.activeElement.blur();
+  }
 
-  $('#mobileNav')?.classList.toggle('hidden-by-keyboard', keyboardOpen);
-  $('#practice-footer')?.classList.toggle('hidden-by-keyboard', keyboardOpen);
+  $('#mobileNav')?.classList.toggle('hidden-by-keyboard', keyboardOpen || pickerKeyboardOpen);
+  $('#practice-footer')?.classList.toggle('hidden-by-keyboard', keyboardOpen || pickerKeyboardOpen);
   if (!slot) {
     releasePendingFocus();
     return;
@@ -486,12 +510,12 @@ function syncAnswerDock() {
     slot.style.removeProperty('--answer-input-limit');
   }
 
-  if (dock || !answerFocused) releasePendingFocus();
+  if (dock || pickerKeyboardOpen || (!answerFocused && !numberFocused)) releasePendingFocus();
 }
 
 if (isIOS) {
   document.addEventListener('touchstart', event => {
-    const field = event.target.closest('#practice-answer-entry #answer');
+    const field = event.target.closest('#practice-answer-entry #answer, #question-number');
     const touch = event.touches[0];
     answerTouch = field && !field.disabled && document.activeElement !== field && event.touches.length === 1
       ? { field, x: touch.clientX, y: touch.clientY }
@@ -541,17 +565,20 @@ function renderWrong() {
     ${wrong.length ? `<div class="wrong-groups">${B.courses.filter(course => byCourse.has(course.id)).map(course => {
       const items = byCourse.get(course.id);
       const heading = 'wrong-course-' + course.id;
-      return `<section class="wrong-group" aria-labelledby="${heading}">
-        <header class="wrong-group-heading">
-          <h2 id="${heading}">${E(course.name)}</h2>
-          <span class="muted">${numberSpan(items.length)} 道</span>
-        </header>
+      return `<details class="wrong-group" aria-labelledby="${heading}">
+        <summary class="wrong-group-summary">
+          <h2 class="wrong-group-heading">
+            <span class="wrong-group-indicator" aria-hidden="true"></span>
+            <span id="${heading}" class="wrong-group-name">${E(course.name)}</span>
+            <span class="muted wrong-group-count">${numberSpan(items.length)} 道</span>
+          </h2>
+        </summary>
         <div class="list">${items.map(({q, stage: level}) => `
           <button class="list-item" data-revisit="${E(q.id)}" data-s="${level}" data-c="${E(q.subject)}">
             <span class="wrong-item-title muted">${numberSpan('L' + level)} · ${E(q.module)}</span>
             <span>${E((q.prompt || q.stem).slice(0, 120))}</span>
           </button>`).join('')}</div>
-      </section>`;
+      </details>`;
     }).join('')}</div>` : `<div class="empty">
         <h2>还没有错题</h2>
         <p>去做几道题吧，答错的自动记在这里。</p>
@@ -621,6 +648,31 @@ function goToQuestion(index) {
   render();
   $('#practice-question').focus({ preventScroll: true });
 }
+
+function setQuestionNumberError(message = '') {
+  const field = $('#question-number');
+  const error = $('#question-number-error');
+  error.textContent = message;
+  error.hidden = !message;
+  if (message) field.setAttribute('aria-invalid', 'true');
+  else field.removeAttribute('aria-invalid');
+}
+
+function closeQuestionPicker() {
+  const picker = $('#question-picker-disclosure');
+  const field = $('#question-number');
+  if (document.activeElement === field) field.blur();
+  field.value = '';
+  setQuestionNumberError();
+  picker.open = false;
+}
+
+function jumpFromPicker(index) {
+  if (!queue[index]) return;
+  closeQuestionPicker();
+  if (index === pos) $('#question-picker-disclosure summary').focus({ preventScroll: true });
+  else goToQuestion(index);
+}
 function openView(v){if(v==='practice'){start(subject,stage,last.id);return}view=v;render();window.scrollTo(0,0)}
 
 function exportProgress() {
@@ -668,6 +720,8 @@ document.addEventListener('mousedown', event => {
 document.addEventListener('click', ev => {
   const settings = $('.practice-settings[open]');
   if (settings && !settings.contains(ev.target)) settings.open = false;
+  const picker = $('#question-picker-disclosure[open]');
+  if (picker && !picker.contains(ev.target)) closeQuestionPicker();
   const b = ev.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.course) { start(b.dataset.course, 1); return; }
@@ -741,11 +795,26 @@ document.addEventListener('click', ev => {
       break;
   }
 });
-document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});
+document.addEventListener('input', event => {
+  if (event.target.id === 'answer') answer = event.target.value;
+  if (event.target.id === 'question-number' && event.target.hasAttribute('aria-invalid')) setQuestionNumberError();
+});
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'question-jump-form') return;
+  event.preventDefault();
+  const field = $('#question-number');
+  const value = field.value.normalize('NFKC').trim();
+  const index = Number(value) - 1;
+  if (!/^\d+$/.test(value) || !queue[index]) {
+    setQuestionNumberError(`请输入 1 到 ${queue.length} 之间的题号。`);
+    return;
+  }
+  jumpFromPicker(index);
+});
 document.addEventListener('change', event => {
   const { id, value, files } = event.target;
   if (id === 'question-picker') {
-    goToQuestion(queue.findIndex(question => question.id === value));
+    jumpFromPicker(queue.findIndex(question => question.id === value));
     return;
   }
   if (id === 'subject') { start(value, stage); return; }
@@ -777,6 +846,13 @@ compactPractice.addEventListener('change', () => {
 });
 document.addEventListener('keydown',e=>{
   if (view !== 'practice' || e.isComposing) return;
+  const picker = $('#question-picker-disclosure[open]');
+  if (picker && e.key === 'Escape') {
+    closeQuestionPicker();
+    picker.querySelector('summary').focus({ preventScroll: true });
+    return;
+  }
+  if (picker?.contains(e.target)) return;
   const settings = $('.practice-settings[open]');
   if (settings && e.key === 'Escape') {
     settings.open = false;
