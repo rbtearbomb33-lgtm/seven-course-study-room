@@ -209,7 +209,13 @@ function mountPractice(main) {
           </button>`).join('')}
       </div>
       <div class="practice-meta" id="practice-meta">
-        <span id="practice-position" role="status"></span>
+        <div class="practice-position-group">
+          <span id="practice-position" role="status"></span>
+          <label class="question-picker">
+            <span aria-hidden="true">选题</span>
+            <select id="question-picker" aria-label="在当前练习范围选择起始题目"></select>
+          </label>
+        </div>
         <div class="practice-meter" aria-hidden="true"><i></i></div>
         <span id="practice-score"></span>
       </div>
@@ -357,6 +363,11 @@ function renderPractice() {
   if (!q) return;
 
   $('#practice-position').innerHTML = `第 ${numberSpan(pos + 1)} / ${numberSpan(queue.length)} 题`;
+  updateSelect('question-picker', queue.map((question, index) => {
+    const prompt = (question.prompt || question.stem).replaceAll('□', '____').replace(/\s+/g, ' ').trim();
+    const preview = prompt.length > 44 ? prompt.slice(0, 44) + '…' : prompt;
+    return [question.id, `第 ${index + 1} 题　${preview}`];
+  }), q.id);
   $('#practice-score').innerHTML = `本轮 ${numberSpan(sessionRight)} / ${numberSpan(session)} 通过`;
   $('.practice-meter i').style.transform = `scaleX(${(pos + Number(Boolean(result || showRef))) / queue.length})`;
 
@@ -515,17 +526,33 @@ if (isIOS) {
 
 function renderWrong() {
   const wrong = mistakes();
+  const byCourse = new Map();
+  for (const item of wrong) {
+    const subject = item.q.subject;
+    if (!byCourse.has(subject)) byCourse.set(subject, []);
+    byCourse.get(subject).push(item);
+  }
   $('#main').innerHTML = `<div class="wrong-layout">
     <header class="home-heading">
       <h1>错题本</h1>
       <p class="muted">${numberSpan(wrong.length)} 项</p>
       <p>从这里重刷答对后，才会移除对应阶段的错题。</p>
     </header>
-    ${wrong.length ? `<div class="list">${wrong.map(({q, stage: level}) => `
-      <button class="list-item" data-revisit="${E(q.id)}" data-s="${level}" data-c="${E(q.subject)}">
-        <span class="wrong-item-title muted">${E(getCourse(q.subject).name)} · ${numberSpan('L' + level)} · ${E(q.module)}</span>
-        <span>${E((q.prompt || q.stem).slice(0, 120))}</span>
-      </button>`).join('')}</div>` : `<div class="empty">
+    ${wrong.length ? `<div class="wrong-groups">${B.courses.filter(course => byCourse.has(course.id)).map(course => {
+      const items = byCourse.get(course.id);
+      const heading = 'wrong-course-' + course.id;
+      return `<section class="wrong-group" aria-labelledby="${heading}">
+        <header class="wrong-group-heading">
+          <h2 id="${heading}">${E(course.name)}</h2>
+          <span class="muted">${numberSpan(items.length)} 道</span>
+        </header>
+        <div class="list">${items.map(({q, stage: level}) => `
+          <button class="list-item" data-revisit="${E(q.id)}" data-s="${level}" data-c="${E(q.subject)}">
+            <span class="wrong-item-title muted">${numberSpan('L' + level)} · ${E(q.module)}</span>
+            <span>${E((q.prompt || q.stem).slice(0, 120))}</span>
+          </button>`).join('')}</div>
+      </section>`;
+    }).join('')}</div>` : `<div class="empty">
         <h2>还没有错题</h2>
         <p>去做几道题吧，答错的自动记在这里。</p>
         <button class="primary" data-view="practice">开始练习</button>
@@ -583,7 +610,12 @@ function move(direction) {
     return;
   }
 
-  pos = Math.max(0, Math.min(queue.length - 1, pos + direction));
+  goToQuestion(Math.max(0, Math.min(queue.length - 1, pos + direction)));
+}
+
+function goToQuestion(index) {
+  if (index === pos || !queue[index]) return;
+  pos = index;
   resetQ();
   save();
   render();
@@ -712,6 +744,10 @@ document.addEventListener('click', ev => {
 document.addEventListener('input',e=>{if(e.target.id==='answer')answer=e.target.value});
 document.addEventListener('change', event => {
   const { id, value, files } = event.target;
+  if (id === 'question-picker') {
+    goToQuestion(queue.findIndex(question => question.id === value));
+    return;
+  }
   if (id === 'subject') { start(value, stage); return; }
   if (id === 'importfile' && files[0]) { importProgress(files[0]); return; }
   if (id === 'module') {

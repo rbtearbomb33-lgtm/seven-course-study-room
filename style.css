@@ -221,6 +221,17 @@ main {
   padding: var(--space-2);
 }
 
+.wrong-groups { display: grid; gap: var(--space-4); }
+.wrong-group-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  background: var(--accent-soft);
+}
+.wrong-group-heading h2 { font-size: 1.25rem; }
+
 .settings-card, .empty { display: grid; justify-items: start; gap: var(--space-1); padding: var(--space-2); }
 .empty { overflow: auto; align-content: start; }
 
@@ -312,6 +323,23 @@ body[data-screen="practice"] main {
 .practice-meta { display: flex; align-items: center; gap: var(--space-1); color: var(--muted); }
 .practice-meta span { flex: none; }
 .practice-meter { flex: 1; min-inline-size: 0; }
+.practice-position-group { display: flex; align-items: center; gap: var(--space-1); }
+.question-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.question-picker select {
+  position: absolute;
+  inset: -4px 0;
+  min-block-size: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.question-picker:focus-within { outline: 2px solid var(--accent); }
 
 .practice-workspace { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .practice-panels { min-block-size: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }
